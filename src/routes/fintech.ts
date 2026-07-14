@@ -1,0 +1,68 @@
+import { Hono } from 'hono'
+import type { Bindings } from '../types'
+import { ok, err } from '../lib/util'
+import { initTransaction, verifyTransaction, estimatePaystackFeeKobo } from '../lib/paystack'
+
+const fintech = new Hono<{ Bindings: Bindings }>()
+
+// Initialize payment (escrow) for an order via Paystack
+fintech.post('/pay/init', async (c) => {
+  const { order_id, email } = await c.req.json().catch(() => ({}))
+  if (!order_id || !email) return c.json(err('order_id and email required'), 400)
+  const order = await c.env.DB.prepare('SELECT * FROM orders WHERE id = ?').bind(order_id).first<any>()
+  if (!order) return c.json(err('order not found', 404), 404)
+
+  const reference = `ACN-PAY-${order.public_ref}-${Date.now()}`
+  const init = await initTransaction(c.env.PAYSTACK_SECRET_KEY, { email, amountKobo: order.total_amount, reference, metadata: { order_id } })
+  if (!init.ok) return c.json(err(init.message ?? 'payment init failed', 502), 502)
+
+  await c.env.DB.prepare('UPDATE orders SET payment_ref = ?, payment_status = "escrow" WHERE id = ?').bind(reference, order_id).run()
+  await c.env.DB.prepare('INSERT INTO payments (order_id, user_id, amount, type, provider, provider_ref, status) VALUES (?,?,?,?,?,?, "pending")')
+    .bind(order_id, order.buyer_id, order.total_amount, 'charge', 'paystack', reference).run()
+
+  return c.json(ok({
+    reference, authorization_url: init.authorization_url, demo: init.demo ?? false,
+    amount_kobo: order.total_amount, est_fee_kobo: estimatePaystackFeeKobo(order.total_amount),
+    message: init.message,
+  }))
+})
+
+// Verify payment; on success release to escrow "paid" & flag payout to farmer
+fintech.post('/pay/verify', async (c) => {
+  const { reference } = await c.req.json().catch(() => ({}))
+  if (!reference) return c.json(err('reference required'), 400)
+  const v = await verifyTransaction(c.env.PAYSTACK_SECRET_KEY, reference)
+  if (!v.ok) return c.json(err('verification failed', 502), 502)
+  const success = v.status === 'success'
+  await c.env.DB.prepare('UPDATE payments SET status = ? WHERE provider_ref = ?').bind(success ? 'success' : 'failed', reference).run()
+  if (success) {
+    await c.env.DB.prepare('UPDATE orders SET payment_status = "paid" WHERE payment_ref = ?').bind(reference).run()
+  }
+  return c.json(ok({ reference, status: v.status, demo: v.demo ?? false }))
+})
+
+// Micro-insurance quote & purchase (premium = risk-based % of coverage)
+fintech.post('/insurance/quote', async (c) => {
+  const { harvest_id } = await c.req.json().catch(() => ({}))
+  const h = await c.env.DB.prepare(
+    `SELECT h.*, l.price_per_unit FROM harvests h LEFT JOIN listings l ON l.harvest_id=h.id WHERE h.id = ?`,
+  ).bind(harvest_id).first<any>()
+  if (!h) return c.json(err('harvest not found', 404), 404)
+  const unitPrice = h.price_per_unit ?? 100000 // fallback ₦1000/unit
+  const coverage = Math.round(unitPrice * h.quantity * 0.8) // cover 80% of value
+  // premium scales with spoilage risk: 2%–8% of coverage
+  const premiumRate = 0.02 + (h.spoilage_risk / 100) * 0.06
+  const premium = Math.round(coverage * premiumRate)
+  return c.json(ok({ harvest_id, coverage_kobo: coverage, premium_kobo: premium, premium_rate: Math.round(premiumRate * 1000) / 10 }))
+})
+
+fintech.post('/insurance/buy', async (c) => {
+  const { harvest_id, farmer_id, premium, coverage } = await c.req.json().catch(() => ({}))
+  if (!harvest_id || !farmer_id || !premium || !coverage) return c.json(err('harvest_id, farmer_id, premium, coverage required'), 400)
+  const res = await c.env.DB.prepare('INSERT INTO insurance_policies (harvest_id, farmer_id, premium, coverage, status) VALUES (?,?,?,?, "active")')
+    .bind(harvest_id, farmer_id, premium, coverage).run()
+  await c.env.DB.prepare('INSERT INTO payments (user_id, amount, type, status) VALUES (?,?, "insurance_premium","success")').bind(farmer_id, premium).run()
+  return c.json(ok({ policy_id: res.meta.last_row_id }))
+})
+
+export default fintech
