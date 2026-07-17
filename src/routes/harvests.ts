@@ -24,7 +24,11 @@ harvests.get('/', async (c) => {
 // Log a new harvest (core action) — also creates a trace event & computes spoilage.
 harvests.post('/', async (c) => {
   const body = await c.req.json().catch(() => ({}))
-  const { farmer_id, crop_id, quantity, quality_grade = 'B', harvest_date, state_id, lga, storage_type = 'ambient', temp_c, humidity } = body
+  const {
+    farmer_id, crop_id, quantity, quality_grade = 'B', harvest_date, state_id, lga,
+    storage_type = 'ambient', temp_c, humidity,
+    description, images, variety, organic, moisture_pct, packaging, certifications,
+  } = body
   if (!farmer_id || !crop_id || !quantity || !harvest_date) {
     return c.json(err('farmer_id, crop_id, quantity, harvest_date are required'), 400)
   }
@@ -36,11 +40,14 @@ harvests.post('/', async (c) => {
     qualityGrade: quality_grade, tempC: temp_c ?? null, humidity: humidity ?? null,
   })
 
+  const imagesJson = Array.isArray(images) ? JSON.stringify(images) : (images ?? null)
+  const certsJson = Array.isArray(certifications) ? JSON.stringify(certifications) : (certifications ?? null)
   const ref = publicRef()
   const res = await c.env.DB.prepare(
-    `INSERT INTO harvests (public_ref, farmer_id, crop_id, quantity, unit, quality_grade, harvest_date, state_id, lga, storage_type, spoilage_risk, est_spoil_date, status)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?,?, 'stored')`,
-  ).bind(ref, farmer_id, crop_id, quantity, crop.unit, quality_grade, harvest_date, state_id ?? null, lga ?? null, storage_type, sp.risk, sp.estSpoilDate).run()
+    `INSERT INTO harvests (public_ref, farmer_id, crop_id, quantity, unit, quality_grade, harvest_date, state_id, lga, storage_type, spoilage_risk, est_spoil_date, status, description, images, variety, organic, moisture_pct, packaging, certifications)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?, 'stored', ?,?,?,?,?,?,?)`,
+  ).bind(ref, farmer_id, crop_id, quantity, crop.unit, quality_grade, harvest_date, state_id ?? null, lga ?? null, storage_type, sp.risk, sp.estSpoilDate,
+    description ?? null, imagesJson, variety ?? null, organic ? 1 : 0, moisture_pct ?? null, packaging ?? null, certsJson).run()
 
   const id = res.meta.last_row_id
   await c.env.DB.prepare(

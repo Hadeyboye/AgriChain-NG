@@ -4,7 +4,8 @@
   "scripts": {
     "dev": "vite",
     "dev:sandbox": "wrangler pages dev dist --ip 0.0.0.0 --port 3000",
-    "build": "vite build",
+    "sync:shell": "cp public/index.html src/shell.html && cp public/manifest.json src/manifest.json && cp public/sw.js src/sw.js",
+    "build": "npm run sync:shell && vite build",
     "preview": "wrangler pages dev dist",
     "deploy": "npm run build && wrangler pages deploy dist --project-name agrichain-ng",
     "cf-typegen": "wrangler types --env-interface CloudflareBindings",

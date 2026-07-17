@@ -27,11 +27,30 @@ auth.post('/register', async (c) => {
 auth.post('/login', async (c) => {
   const { phone } = await c.req.json().catch(() => ({}))
   if (!phone) return c.json(err('phone is required'), 400)
-  const user = await c.env.DB.prepare('SELECT id, phone, full_name, role, language FROM users WHERE phone = ?').bind(phone).first<any>()
+  const user = await c.env.DB.prepare('SELECT id, phone, full_name, role, language, avatar_url, subscription_tier FROM users WHERE phone = ?').bind(phone).first<any>()
   if (!user) return c.json(err('user not found — please register', 404), 404)
   const token = await signToken({ uid: user.id, role: user.role }, c.env.JWT_SECRET ?? 'dev-secret')
   return c.json(ok({ ...user, token }))
 })
+
+// Admin / staff login by username (email or phone) + password.
+auth.post('/admin-login', async (c) => {
+  const { username, password } = await c.req.json().catch(() => ({}))
+  if (!username || !password) return c.json(err('username and password required'), 400)
+  const hash = await sha256Hex(String(password))
+  // Match by phone, or by admin-email stored in bio ("admin-email:...").
+  const user = await c.env.DB.prepare(
+    `SELECT id, phone, full_name, role, language, bio, avatar_url FROM users
+     WHERE role = 'admin' AND password_hash = ? AND (phone = ? OR bio LIKE ?)`,
+  ).bind(hash, username, `%admin-email:${username}%`).first<any>()
+  if (!user) return c.json(err('invalid credentials', 401), 401)
+  const token = await signToken({ uid: user.id, role: 'admin' }, c.env.JWT_SECRET ?? 'dev-secret')
+  return c.json(ok({ ...user, token }))
+})
+
+// Logout is stateless (JWT). Endpoint exists so the client can confirm & the
+// server can extend later (token blacklist). Client clears its stored token.
+auth.post('/logout', (c) => c.json(ok({ loggedOut: true })))
 
 // Store hashed BVN for verification (NDPR: never store raw)
 auth.post('/verify-bvn', async (c) => {
