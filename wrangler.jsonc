@@ -10,7 +10,7 @@
     {
       "binding": "DB",
       "database_name": "agrichain-ng-production",
-      "database_id": "local-dev-placeholder"
+      "database_id": "0cda671d-5304-4468-a8cb-f3a147c00bee"
     }
   ]
 }
