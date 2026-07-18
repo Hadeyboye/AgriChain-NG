@@ -6,6 +6,18 @@ AI-powered **post-harvest agritech supply-chain platform** for Nigeria. Built to
 Mobile-first, offline-first, and reachable on **any phone via USSD** — in English, Hausa,
 Yoruba, Igbo and Pidgin.
 
+## 🌍 Live URLs
+
+- **Production app**: https://agrichain-ng.pages.dev
+- **Health check**: https://agrichain-ng.pages.dev/api/health
+- **Marketplace API**: https://agrichain-ng.pages.dev/api/market/listings
+
+### 🔐 Admin access
+- **URL**: open the app → bottom nav **Insights** → **Admin login** (or the **Admin login** link on the Join screen)
+- **Email**: `admin@agrichain.ng`
+- **Password**: `AgriChain@2026`
+- The admin dashboard manages **users, harvests, listings/products, crops, market prices, revenue and platform settings** (commission %, boost fee, subscription prices, insurance/logistics margins).
+
 ## ✅ Currently completed features
 
 | Module | What it does |
@@ -82,8 +94,11 @@ interface so a trained ML model can replace it once real harvest→outcome data 
 ## 🚀 Deployment
 
 - **Platform**: Cloudflare Pages + Workers + D1 (edge, NDPR-friendly, low cost).
-- **Status**: ✅ Built & tested locally. Deploy scripts in `scripts/`.
+- **Status**: ✅ **LIVE on Cloudflare Pages** — https://agrichain-ng.pages.dev
+- **Platform**: Cloudflare Pages + Workers, D1 (production DB `agrichain-ng-production`).
 - **Tech**: Hono + TypeScript + Vite + Tailwind (CDN) + Chart.js. Zero heavy deps.
+- **Secrets set (Cloudflare, never in repo)**: `PAYSTACK_SECRET_KEY` (live test key), `JWT_SECRET`.
+- **Paystack**: verified live — payment init returns a real `checkout.paystack.com` URL. Revenue routes to the platform Paystack account.
 
 ### Local dev
 ```bash
@@ -104,14 +119,30 @@ npx wrangler pages secret put AT_API_KEY
 npx wrangler pages secret put JWT_SECRET
 ```
 
+## 💰 Revenue automation (owner income)
+
+Legitimate, Nigeria-tuned income streams that accrue to the platform's Paystack account
+and are tracked in the `revenue_ledger` (visible in the Admin → Revenue tab):
+
+| Source | Default | How it earns |
+|---|---|---|
+| **Sales commission** | 5% | Deducted per completed/paid order. |
+| **Listing boost** | ₦500 / 7 days | Sellers pay to feature a listing at the top. |
+| **Subscriptions** | Pro ₦2,500 / Enterprise ₦15,000 per month | Premium seller tiers. |
+| **Insurance margin** | 20% | Platform cut on micro-insurance premiums. |
+| **Logistics fee** | 8% | Cut on delivery bookings. |
+
+All rates are editable live from **Admin → Settings** (no redeploy needed).
+
 ## 🛣️ Not yet implemented / next steps
 
 - Real OTP verification via Africa's Talking SMS (currently phone-only login).
 - Live weather API ingestion into `weather_snapshots` (schema + hooks ready).
-- Trained ML spoilage model (v1 heuristic is the placeholder-free baseline).
+- Trained ML spoilage model (v1 heuristic is the transparent baseline — **not** a trained model).
 - WhatsApp Business API handler (USSD flow is reusable for it).
-- Role-based JWT middleware on write endpoints (tokens are issued; enforcement pending).
-- Payout automation to farmers after escrow release.
+- Paystack **webhook** to auto-confirm boost/subscription payments (currently verified on-demand).
+- Image upload to R2 (listings currently accept image URLs).
+- Automated payout split to farmers via Paystack Transfers after escrow release.
 
 ---
-*Solving post-harvest loss, one harvest at a time. Last updated: 2026-07.*
+*Solving post-harvest loss, one harvest at a time. Last updated: 2026-07-18. Live: https://agrichain-ng.pages.dev*
